@@ -1,0 +1,9 @@
+Campaign: Example Broadband Upgrade
+Objective: Explain the optional broadband upgrade and identify customers who want details.
+Greeting: Hello, I am calling on behalf of Example Telecom about an optional broadband upgrade. Is this a convenient time?
+Offer: Customers who are eligible may get an updated broadband plan. Do not promise price, benefits or eligibility until verified.
+Questions: Would you like to hear about the plan? Are you interested in a callback from our team?
+If interested: Thank the customer, collect only necessary follow-up preference, and summarize the next step.
+If not interested: Politely end the call and respect their preference not to be contacted again.
+If the customer asks something unknown: Explain that a human representative can confirm details; do not fabricate terms.
+End: Thank you for your time. Goodbye.

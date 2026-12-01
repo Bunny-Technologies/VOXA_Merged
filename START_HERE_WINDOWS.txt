@@ -1,0 +1,19 @@
+VOXA + EXOTEL - WINDOWS LOCAL START
+
+1. Extract ZIP, open VOXA_Exotel_Rebranded folder in VS Code.
+2. Open CMD terminal in backend folder.
+3. Run:
+   py -3.12 -m venv .venv
+   .venv\Scripts\python.exe -m pip install -r requirements.txt
+4. For local testing in SAME CMD window:
+   set ALLOW_DRAFT_LOCAL_CALLS=true
+   set VOXA_TTS_PREWARM=false
+   set VOXA_AUDIO_CACHE_GCS=false
+   set REQUIRE_CLOUD_STORAGE=false
+5. Start server:
+   .venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+6. Open http://127.0.0.1:8000/studio
+
+Existing VOXA application routes stay unchanged (e.g. /campaigns, /chat-turn).
+Rename any existing project-prefixed environment variables to VOXA_*.
+Exotel real calling remains disabled until credentials, media integration and safety checks are configured.
