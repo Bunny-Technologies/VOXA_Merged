@@ -1,0 +1,39 @@
+campaign_id: DEMO_SUPPORT_FEEDBACK
+status: DRAFT
+campaign_name: Demo Support Feedback
+campaign_type: survey
+objective: Record one improvement the customer would like to see in the demo.
+extracted_questions:
+  - What would you like us to improve about the demo?
+default_language: en-IN
+supported_languages: [en-IN, hi-IN]
+bot_identity: {name: Maya, company: Bunny Innovations}
+business_rules:
+  - This survey records feedback about the demo.
+stages:
+  greeting:
+    bot: "Hello, this is Maya from Bunny Innovations. Am I speaking with {customer_name}?"
+    bot_by_language:
+      hi-IN: "नमस्ते, मैं बनी इनोवेशन्स से माया बोल रही हूँ। क्या मैं {customer_name} से बात कर रही हूँ?"
+    routes: {affirm: permission, negate: wrong_person}
+    next: permission
+  permission:
+    bot: "I’m calling for feedback about the demo. Is this a good time for one question?"
+    bot_by_language:
+      hi-IN: "मैं डेमो पर आपकी राय जानना चाहती हूँ। क्या अभी एक सवाल पूछ सकती हूँ?"
+    routes: {affirm: feedback, negate: not_interested, callback: callback_request}
+    next: feedback
+  feedback:
+    bot: "What would you like us to improve about the demo?"
+    bot_by_language:
+      hi-IN: "आप डेमो में क्या सुधार चाहेंगे?"
+    action: capture_answer
+    capture: demo_feedback
+    answer_type: open
+    next: closing
+  closing:
+    bot: "Thank you for sharing your feedback. Goodbye."
+    bot_by_language:
+      hi-IN: "अपनी राय देने के लिए धन्यवाद। नमस्ते।"
+    action: end_call
+    end: true

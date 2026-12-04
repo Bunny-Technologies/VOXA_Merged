@@ -2399,12 +2399,49 @@ def _build_fallback_config(
         "action": "end_call",
     }
 
+    # Studio's labelled brief distinguishes dialogue from operator directions.
+    fields = {}
+    for line in source_text.splitlines():
+        label, separator, value = line.partition(":")
+        if separator and value.strip():
+            fields[label.strip().casefold()] = value.strip()
+
+    greeting = fields.get("greeting", "")
+    if greeting and re.match(r"^(hello|hi\b|good (morning|afternoon|evening)|namaste|नमस्ते)", greeting, re.I):
+        stages["greeting"]["bot"] = greeting
+        if re.search(r"(good|convenient|right) time", greeting, re.I):
+            # The opening already asks permission. A refusal requests a callback.
+            stages["greeting"]["next"] = stages["permission"]["next"]
+            stages["greeting"]["routes"] = dict(stages["permission"]["routes"])
+            del stages["permission"]
+
+    company = fields.get("company", "")
+    if not company:
+        match = re.search(r"\bfrom ([^.!?\n]+)[.!?]", greeting)
+        company = match.group(1).strip() if match else "the organization"
+    if fields.get("discovery") and "main_pitch" in stages:
+        discovery = fields["discovery"]
+        stages["main_pitch"] = {
+            "bot": discovery if discovery.endswith("?") else "What would you like help with today?",
+            "capture": "customer_need", "action": "capture_answer",
+            "next": "interest_check", "routes": {"callback": "callback_request"},
+        }
+        if fields.get("callback"):
+            stages["interest_check"] = {
+                "bot": "Would you like someone to call you back?",
+                "routes": {"affirm": "callback_request", "callback": "callback_request", "negate": "not_interested"},
+            }
+    closing = fields.get("closing", fields.get("end", ""))
+    if re.match(r"^(thank you|thanks|goodbye)\b", closing, re.I):
+        stages["closing"]["bot"] = closing
+
     return {
         "campaign_id": campaign_id,
         "campaign_name": campaign_name,
         "status": "DRAFT",
         "campaign_type": campaign_type,
-        "objective": (
+        "fallback_revision": 2,
+        "objective": fields.get("goal") or fields.get("objective") or (
             f"Conduct the "
             f"{campaign_name} campaign."
         ),
@@ -2413,14 +2450,14 @@ def _build_fallback_config(
             language
         ],
         "bot_identity": {
-            "name": "Avni",
-            "company": "the organization",
+            "name": fields.get("agent", "Avni"),
+            "company": company,
             "purpose": campaign_name,
         },
         "customer_variables": {
             "customer_name": "",
         },
-        "business_rules": [],
+        "business_rules": [fields["approved business description"]] if fields.get("approved business description") else [],
         "mandatory_statements": [],
         "prohibited_claims": [],
         "safety_rules": [
@@ -3779,6 +3816,15 @@ def parse_campaign_script(
     # persisted compiled YAML keeps "compiled_by: gemini", so that field
     # cannot distinguish a fresh compile from a startup reload.
     freshly_compiled = False
+
+    if isinstance(parsed, dict) and _looks_structured(parsed.get("config")):
+        parsed = dict(parsed["config"])
+        for key in list(parsed):
+            if key.startswith(("audio_", "approval_", "approved_", "validation_")) or key in {
+                "storage", "source_path", "auto_approved", "status", "version", "source_checksum"
+            }:
+                parsed.pop(key)
+        parsed.update(campaign_id=campaign_id, campaign_name=campaign_name, status="DRAFT")
 
     if _looks_structured(parsed):
         compiled = dict(parsed)

@@ -6,6 +6,7 @@ Gemini client; other listed providers require credentials and adapter work.
 """
 from __future__ import annotations
 import os
+from .voice_samples import choices
 from fastapi import APIRouter, Request, HTTPException
 router = APIRouter(prefix="/api/providers", tags=["Provider Integrations"])
 
@@ -33,6 +34,13 @@ CATALOG = {
   {"provider":"Asterisk","protocol":"ARI + External Media / SIP","adapter":"requires_adapter","live_ai_bridge":False}]
 }
 
+CATALOG["tts"] = [
+    {"provider": provider, "models": list(models), "adapter": "studio_preview"}
+    for provider, models in choices().items()
+]
+CATALOG["stt"].append({"provider": "Sarvam AI", "models": [os.getenv("SARVAM_STT_MODEL", "saaras:v4")], "adapter": "outbound_speech"})
+CATALOG["telephony"][0].update(adapter="outbound_single_recipient_pilot", live_ai_bridge=True)
+
 def _local(request: Request):
     host=request.client.host if request.client else ""
     if host not in {"127.0.0.1","::1","localhost","testclient"}:
@@ -57,4 +65,8 @@ def status(request: Request):
       "Exotel": bool(os.getenv("EXOTEL_ACCOUNT_SID") and os.getenv("EXOTEL_API_KEY") and os.getenv("EXOTEL_API_TOKEN") and os.getenv("EXOTEL_CALLER_ID") and os.getenv("EXOTEL_FROM_NUMBER")),
       "FreeSWITCH": bool(os.getenv("VOXA_PUBLIC_BASE_URL")),
       "Asterisk": bool(os.getenv("ASTERISK_ARI_URL") and os.getenv("ASTERISK_ARI_USERNAME") and os.getenv("ASTERISK_ARI_PASSWORD"))}
-    return {"configured":env,"live_calling_enabled":False,"reason":"Provider credentials alone do not enable live calling. Each media/signalling adapter must be implemented, tested and explicitly enabled."}
+    env.update({"Sarvam AI": bool(os.getenv("SARVAM_API_KEY")),
+                "Google Cloud": env["Google Cloud Text-to-Speech"],
+                "Amazon Polly": bool(os.getenv("AWS_PROFILE") or os.getenv("AWS_ACCESS_KEY_ID")),
+                "Exotel": all(os.getenv(key) for key in ("EXOTEL_ACCOUNT_SID","EXOTEL_API_KEY","EXOTEL_API_TOKEN","EXOTEL_CALLER_ID","EXOTEL_FLOW_ID"))})
+    return {"configured":env,"live_calling_enabled":os.getenv("VOXA_OUTBOUND_ENABLED","").lower()=="true","reason":"The outbound pilot checks the operator token, recipient allowlist, consent and campaign approval on submission."}

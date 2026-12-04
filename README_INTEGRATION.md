@@ -1,4 +1,4 @@
-# VOXA Green UI + Actual FastAPI Backend (local-development integration)
+# VOXA  UI + Actual FastAPI Backend (local-development integration)
 
 This folder merges your uploaded forest-green dashboard with the Python FastAPI code in `backend/app/`.
 

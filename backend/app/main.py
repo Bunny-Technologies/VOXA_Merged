@@ -2901,6 +2901,7 @@ def upsert_or_reuse_campaign(
     campaign_script: str,
     *,
     status: Optional[str] = None,
+    default_language: Optional[str] = None,
     source_filename: Optional[str] = None,
 ) -> Tuple[Campaign, bool]:
     """
@@ -2915,6 +2916,11 @@ def upsert_or_reuse_campaign(
         campaign_script=campaign_script,
     )
 
+    if (reusable and reusable.config.get("compiled_by") == "deterministic_fallback"
+            and (reusable.config.get("fallback_revision") != 2 or gemini_backend_ready())):
+        reusable = None
+    if reusable and default_language and reusable.config.get("default_language") != default_language:
+        reusable = None
     if reusable is not None:
         if status:
             reusable.status = status.upper()
@@ -2937,6 +2943,7 @@ def upsert_or_reuse_campaign(
         campaign_id=campaign_id,
         campaign_name=campaign_name,
         campaign_script=campaign_script,
+        default_language=default_language,
         status=status,
         source_filename=source_filename,
     )
@@ -6074,6 +6081,7 @@ def determine_reply_language(
 def localize_response(
     response: Dict[str, Any],
     language: str,
+    include_audio: bool = True,
 ) -> Dict[str, Any]:
     language = normalize_language(
         language
@@ -6105,6 +6113,9 @@ def localize_response(
     response[
         "reply_language"
     ] = language
+
+    if not include_audio:
+        return response
 
     return attach_tts(
         response,
@@ -9872,7 +9883,7 @@ def load_campaigns() -> None:
                     campaign_id=campaign_id,
                     campaign_name=campaign_name,
                     campaign_script=script,
-                    status="APPROVED",
+                    status=str(parsed.get("status") or "APPROVED"),
                     source_filename=path.name,
                 )
 
@@ -13314,6 +13325,7 @@ def end_live_call(
 @app.get("/sample-campaign")
 def sample_campaign():
     possible_files = (
+        "demo_support_feedback.yaml",
         "bfsi_flexipay_sample.yaml",
         "bfsi_flexi_pay_collection.yaml",
     )
@@ -14673,7 +14685,7 @@ async def upload_campaign(
         or "campaign.txt"
     ).name
 
-    content = await file.read()
+    content = await file.read(MAX_UPLOAD_SIZE + 1)
 
     if not content:
         raise HTTPException(
@@ -14732,6 +14744,7 @@ async def upload_campaign(
                 campaign_script=extracted_text,
                 status="DRAFT",
                 source_filename=filename,
+                default_language=normalize_language(default_language) if default_language.strip() else None,
             )
         )
 
@@ -14906,6 +14919,7 @@ def approve_campaign(
 @app.post("/start-local-call")
 def start_local_call(
     req: StartCallRequest,
+    include_audio: bool = True,
 ):
     try:
         campaign = store.get_campaign(
@@ -14973,6 +14987,7 @@ def start_local_call(
         return localize_response(
             response,
             reply_language,
+            include_audio=include_audio,
         )
 
     except KeyError as exc:
@@ -15121,6 +15136,7 @@ async def voice_turn(
 @app.post("/chat-turn")
 def chat_turn(
     req: ChatTurnRequest,
+    include_audio: bool = True,
 ):
     try:
         session = store.get_session(
@@ -15152,6 +15168,7 @@ def chat_turn(
         return localize_response(
             response,
             detected_language,
+            include_audio=include_audio,
         )
 
     except KeyError as exc:
@@ -15199,3 +15216,11 @@ app.include_router(_voxa_exotel_router)
 # VOXA green dashboard state storage; localhost only, no runtime side effects.
 from .voxa_ui_persistence import router as _voxa_ui_router
 app.include_router(_voxa_ui_router)
+
+from .outbound_calls import router as outbound_router
+from .outbound_speech import router as server_speech_router
+app.include_router(outbound_router)
+app.include_router(server_speech_router)
+
+from .voice_samples import router as voice_sample_router
+app.include_router(voice_sample_router)

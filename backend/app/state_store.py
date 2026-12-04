@@ -183,6 +183,8 @@ def get_state_store() -> Any:
     """Lazily build the configured backend; None if construction failed."""
 
     global _store, _store_failed
+    if STATE_BACKEND == "local":
+        return None
     if _store is not None or _store_failed:
         return _store
     with _store_lock:
