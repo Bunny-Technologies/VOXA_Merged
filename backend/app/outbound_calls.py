@@ -162,22 +162,57 @@ async def run_voice(ws, attempt, stream, rate):
     session = greeting["call_id"]
     ledger("UPDATE attempts SET session=? WHERE id=?", (session,attempt["id"]))
     language = attempt["language"]
-    seq = chunk = sent_bytes = 0
     async def play(reply):
-        nonlocal seq, chunk, sent_bytes, language
+        nonlocal language
+
         language = reply.get("reply_language") or language
-        _, pcm = await synthesize(reply["bot_text"],language,rate)
-        for i in range(0,len(pcm),3200):
-            block = pcm[i:i+3200].ljust(3200,b"\0")
-            seq += 1
-            chunk += 1
-            await ws.send_json({"event":"media","stream_sid":stream,"sequence_number":seq,
-                "media":{"chunk":chunk,"timestamp":str(sent_bytes*1000//(2*rate)),
-                         "payload":base64.b64encode(block).decode()}})
-            sent_bytes += len(block)
+
+        print(
+            f"[VOXA] Generating TTS: language={language}, rate={rate}",
+            flush=True
+        )
+
+        _, pcm = await synthesize(
+            reply["bot_text"], language, rate
+        )
+
+        print(
+            f"[VOXA] TTS ready: bytes={len(pcm)}, "
+            f"duration={len(pcm)/(rate*2):.2f}s, "
+            f"rms={audioop.rms(pcm, 2)}",
+            flush=True
+        )
+
+        packet_count = 0
+
+        for i in range(0, len(pcm), 3200):
+            block = pcm[i:i+3200].ljust(3200, bytes(1))
+
+            await ws.send_json({
+                "event": "media",
+                "stream_sid": stream,
+                "media": {
+                    "payload": base64.b64encode(block).decode("ascii")
+                }
+            })
+
+            packet_count += 1
+
+        print(
+            f"[EXOTEL] Sent {packet_count} audio packets",
+            flush=True
+        )
+
         mark = uuid4().hex
-        seq += 1
-        await ws.send_json({"event":"mark","stream_sid":stream,"sequence_number":seq,"mark":{"name":mark}})
+
+        await ws.send_json({
+            "event": "mark",
+            "stream_sid": stream,
+            "mark": {"name": mark}
+        })
+
+        print("[EXOTEL] Playback mark sent", flush=True)
+
         return mark
 
     playing = await play(greeting)
@@ -190,6 +225,14 @@ async def run_voice(ws, attempt, stream, rate):
         if msg.get("stream_sid") not in (None,stream):
             raise ValueError("stream mismatch")
         event = msg.get("event")
+
+        if event != "media":
+            print(f"[EXOTEL] Received event: {event}", flush=True)
+
+        if event == "stop":
+            print("[EXOTEL] Stop reason:",
+                  msg.get("stop", {}).get("reason"),
+                  flush=True)
         if event == "stop":
             return "stream_ended"
         if event == "mark" and msg.get("mark",{}).get("name")==playing:
@@ -204,17 +247,9 @@ async def run_voice(ws, attempt, stream, rate):
         pcm = base64.b64decode(encoded,validate=True)
         loud = audioop.rms(pcm,2) >= 300
         if playing:
-            if not loud or ended:
-                interrupt_audio.clear()
-                continue
-            interrupt_audio.extend(pcm)
-            if len(interrupt_audio) < rate * 2 * 0.16:
-                continue
-            seq += 1
-            await ws.send_json({"event":"clear", "stream_sid":stream, "sequence_number":seq})
-            playing = None
-            pcm = bytes(interrupt_audio)
-        interrupt_audio.clear()
+            interrupt_audio.clear()
+            continue
+
         if not loud and not utterance:
             continue
         utterance.extend(pcm)
@@ -249,6 +284,7 @@ async def media(ws: WebSocket):
             await ws.close(1008)
             return
         rate = int(start["media_format"]["sample_rate"])
+        print(f"[EXOTEL] Stream started: sample_rate={rate}", flush=True)
         if rate not in (8000,16000,24000):
             raise ValueError("unsupported sample rate")
         sid = start["call_sid"]
@@ -265,7 +301,8 @@ async def media(ws: WebSocket):
         key = rows[0]["id"]
         result = await asyncio.wait_for(run_voice(ws,rows[0],first["stream_sid"],rate),185)
         await ws.close()
-    except WebSocketDisconnect:
+    except WebSocketDisconnect as exc:
+        print(f"[EXOTEL] Disconnected: code={exc.code}", flush=True)
         result = "disconnected"
     except (Exception, asyncio.CancelledError):
         try:

@@ -68,12 +68,13 @@ class OutboundPilot(unittest.TestCase):
                     "call_sid":"pilot-call","media_format":{"sample_rate":16000},
                     "custom_parameters":{"auth":"x"*32},"account_sid":"demo"}})
                 self.assertEqual(ws.receive_json()["event"],"media")
-                self.assertEqual(ws.receive_json()["event"],"mark")
+                greeting_mark = ws.receive_json()
+                self.assertEqual(greeting_mark["event"], "mark")
+                ws.send_json(greeting_mark)
                 def audio(pcm):
                     ws.send_json({"event":"media","stream_sid":"stream","media":{
                             "payload":base64.b64encode(pcm).decode()}})
                 audio(b"\xff\x0f"*3200)
-                self.assertEqual(ws.receive_json()["event"],"clear")
                 audio(bytes(22000))
                 self.assertEqual(ws.receive_json()["event"],"media")
                 mark=ws.receive_json()
