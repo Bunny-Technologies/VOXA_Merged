@@ -4575,9 +4575,9 @@ def validate_compiled_campaign(
         and campaign_type not in {"survey", "grievance_feedback"}
         and depth["score"] < 80
     ):
-        depth_errors.append(
-            "Campaign compile depth score must be at least 80/100 "
-            f"for approval; received {depth['score']}/100."
+        warnings.append(
+            "Campaign compile depth quality target is 80/100; "
+            f"received {depth['score']}/100. Review relevant intent coverage."
         )
 
     if (

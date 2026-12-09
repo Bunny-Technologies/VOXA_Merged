@@ -1571,8 +1571,17 @@ def _compile_with_gemini(
 You are compiling a client-provided business document into a production
 outbound voice-bot campaign.
 
-The client document is business knowledge, not a turn-by-turn dialogue.
-Build the complete editable conversation flow.
+The client document may be a dialogue script, business brief, survey,
+appointment or intake workflow, support procedure, or another campaign.
+Build the complete editable conversation flow from its actual objective.
+Industry examples and intent banks are optional guidance, not requirements.
+Do not manufacture product facts, sales objections, FAQs, or external actions
+for a campaign that does not need them. Preserve source questions and identity
+where consistent with the operator-selected persona. A fact-light campaign
+is valid if it contains enough information to conduct its stated conversation.
+For open captures, ask for the actual value in every language; do not route a
+bare yes/no as if it were substantive feedback. Keep operational instructions
+and social greetings/closings out of business_rules.
 
 CAMPAIGN ID:
 {campaign_id}
@@ -1814,8 +1823,8 @@ Rules:
     eligible for the grounded runtime fallback.
 
 7G. OBJECTION HANDLING. For offer, collection, service, and generic
-    (persuasion) campaigns, author every objection intent listed in the
-    REQUIRED CONVERSATIONAL LOCAL INTENTS block as a local_intent. Each
+    that actually seek to persuade, author relevant objection intents listed in the
+    OPTIONAL CAMPAIGN-RELEVANT CONVERSATIONAL LOCAL INTENTS block as a local_intent. Each
     rebuttal must:
     - acknowledge the caller's concern respectfully first,
     - persuade using only the value proposition, continuity, peace of mind,
@@ -1825,21 +1834,21 @@ Rules:
     - stay within prohibited_claims and never pressure or shame the caller,
     - close with a soft, single check-in that leaves the decision to the
       caller (for example "shall I go ahead and share the details?").
-    Skip this bank only for survey and grievance_feedback campaigns.
+    Skip this bank for any non-persuasive campaign, including surveys and grievance feedback.
 
-7H. EMPATHY AND SERVICE. Author every empathy intent from list A of the same
+7H. EMPATHY AND SERVICE. Author relevant empathy intents from list A of the same
     block. The answer must sincerely acknowledge the grievance, then offer the
     campaign's approved safe next step (a verified human handoff or the
     stated care channel). Do not invent compensation, timelines, or outcomes.
-    Skip this bank for survey and grievance_feedback campaigns, exactly as
-    rule 7G does, and author list C instead. Without that exemption a farmer
+    Skip unrelated empathy intents for any campaign. For surveys and grievance
+    feedback, consider relevant list C intents instead. Without that exemption a farmer
     feedback survey was compiled with service_bad_experience,
     service_complaint, service_already_done and service_too_many_calls -
     retail service-desk intents, ungrounded in the document, and no answer
     to anything the caller actually asked.
 
-7H1. CIVIC EXPLANATION (survey and grievance_feedback only). Author every
-    intent in list C. These are the questions people ask when an
+7H1. SURVEY EXPLANATION (survey and grievance_feedback only). Author relevant
+    intents in list C. These are the questions people ask when an
     institution rings them: what this is for, who is calling, how you got
     my number, will this actually help, when will my matter be resolved,
     is what I say confidential, how long will this take, who reads my
@@ -10809,6 +10818,10 @@ def gemini_classify_turn(
     customer_text: str,
     preferred_language: str,
 ) -> Optional[Dict[str, Any]]:
+    # Keep flow simulations deterministic and quota-free.
+    if SIMULATION_ANSWER.get():
+        return None
+
     if not gemini_backend_ready() or types is None:
         return None
 

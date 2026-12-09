@@ -7,6 +7,10 @@
       (data.sid ? " | Exotel SID: " + data.sid : "") +
       (data.carrier_status ? " | carrier: " + data.carrier_status : "");
   };
+  const carrierTerminal = new Set(["busy", "no-answer", "failed", "canceled", "completed"]);
+  const terminal = call => carrierTerminal.has(call.carrier_status) ||
+    (!call.sid && call.state === "rejected");
+  const release = () => sessionStorage.removeItem("voxaPendingDial");
   const previous = () => sessionStorage.getItem("voxaOutboundAttempt");
   async function refresh() {
     if (!previous()) throw Error("Place a call first.");
@@ -27,7 +31,6 @@
     }
     return data;
   }
-  el("obStatus").onclick = () => refresh().catch(e => result.textContent=e.message);
   el("obDial").onclick = async () => {
     const button = el("obDial");
     button.disabled = true;
@@ -37,19 +40,22 @@
       if (!campaign || !el("obConsent").checked || !/^\+[1-9]\d{7,14}$/.test(number))
         throw Error("Choose a campaign, enter an international number, and confirm consent.");
       if (!el("obToken").value) throw Error("Enter your operator token.");
+      // Resolve the prior submission before minting another UUID. Never retry an
+      // uncertain carrier submission automatically, even after browser reload.
+      if (sessionStorage.getItem("voxaPendingDial")) {
+        const prior = await refresh();
+        if (!terminal(prior)) throw Error("Previous call is active or unconfirmed. Check carrier status before dialing again.");
+        release();
+      }
       if (!confirm("Place a real outbound test call to " + number + "?")) return;
-      const id = crypto.randomUUID();
-      const fingerprint = campaign+"|"+number;
-      const retry = sessionStorage.getItem("voxaPendingDial");
-      if (retry && retry!==fingerprint) throw Error("Refresh the previous call status before changing recipient.");
-      if (!retry) sessionStorage.setItem("voxaOutboundAttempt",id);
-      sessionStorage.setItem("voxaPendingDial",fingerprint);
+      sessionStorage.setItem("voxaOutboundAttempt", crypto.randomUUID());
+      sessionStorage.setItem("voxaPendingDial", "1");
       const response = await fetch("/api/outbound/calls",{method:"POST",
         headers:{...headers,"X-Voxa-Admin-Token":el("obToken").value},
         body:JSON.stringify({request_id:previous(),campaign_id:campaign,number,
           language:el("obLang").value,consent:true})});
       const data=await response.json();
-      if (response.status<500 && !response.ok) sessionStorage.removeItem("voxaPendingDial");
+      if ([403, 404, 409, 422].includes(response.status)) release();
       if (!response.ok) throw Error(data.detail || "Check carrier status before retrying.");
       show(data);
       el("obConsent").checked=false;
@@ -59,8 +65,7 @@
   el("obStatus").onclick = async () => {
     try {
       const call = await refresh();
-      if (["busy","no-answer","failed","canceled","ended_without_media","conversation_completed","stream_ended","disconnected","media_failed","rejected"].includes(call.state))
-        sessionStorage.removeItem("voxaPendingDial");
+      if (terminal(call)) release();
     } catch(e) { result.textContent=e.message; }
   };
 })();

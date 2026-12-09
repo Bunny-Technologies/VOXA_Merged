@@ -49,7 +49,9 @@ _CATEGORY_RULES = (
         "ask_validity",
         "validity, tenure, waiting period, deadline, or dates",
         r"\b(?:valid|validity|tenure|duration|waiting period|deadline|"
-        r"expires?|expiry|effective date|days?|months?|years?)\b",
+        r"expires?|expiry|effective date)\b|"
+        r"\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|"
+        r"eleven|twelve|thirty|sixty|ninety|hundred|a|an)\s+(?:days?|months?|years?)\b",
     ),
     (
         "ask_process",
@@ -583,10 +585,36 @@ def _source_units(source_text: str) -> List[Dict[str, Any]]:
     return units
 
 
+# Distinguish author instructions and social closings from customer facts.
+_NON_FACT_DIRECTIVE = re.compile(
+    r"^(?:do not|don't|never|avoid)\s+(?:invent|fabricate|claim that|promise|"
+    r"pressure|mislead)\b|"
+    r"^(?:wait for (?:the )?(?:customer|caller|response|answer)|ask one question|end the call|only call authorized)\b|"
+    r"^if\s+(?:the\s+)?(?:customer|caller)\s+(?:asks to stop|opts out)\b",
+    re.IGNORECASE,
+)
+_SOCIAL_CLOSING = re.compile(
+    r"^(?:have a (?:great|good|nice|wonderful|lovely|pleasant) "
+    r"(?:day|evening|week|weekend)|goodbye|bye|thank you|thanks)"
+    r"[.! ]*$", re.IGNORECASE,
+)
+
+
+def _fact_source_units(source_text: str) -> List[Dict[str, Any]]:
+    """Keep original line references; exclude only clear non-fact utterances."""
+    result = []
+    for unit in _source_units(source_text):
+        text = re.sub(r"^(?:bot|agent|assistant)\s*:\s*", "", unit["text"], flags=re.I)
+        if _NON_FACT_DIRECTIVE.search(text) or _SOCIAL_CLOSING.fullmatch(text):
+            continue
+        result.append(unit)
+    return result
+
+
 def extract_fact_skeleton(source_text: str) -> List[Dict[str, Any]]:
     """Extract fact categories and auditable source snippets."""
 
-    units = _source_units(source_text)
+    units = _fact_source_units(source_text)
     skeleton: List[Dict[str, Any]] = []
     for intent, description, pattern in _CATEGORY_RULES:
         matches = [
@@ -607,13 +635,15 @@ def extract_fact_skeleton(source_text: str) -> List[Dict[str, Any]]:
 
 
 def infer_vertical(source_text: str) -> str:
-    value = str(source_text or "").lower()
+    value = " ".join(unit["text"] for unit in _fact_source_units(source_text)).lower()
     scores = {
-        name: sum(1 for marker in template["markers"] if marker in value)
+        name: sum(1 for marker in template["markers"]
+                  if re.search(r"\b" + re.escape(marker) + r"\b", value))
         for name, template in _VERTICAL_TEMPLATES.items()
     }
     vertical, score = max(scores.items(), key=lambda item: item[1])
-    return vertical if score else "generic"
+    # One ambiguous word is insufficient to establish an industry.
+    return vertical if score >= 2 and list(scores.values()).count(score) == 1 else "generic"
 
 
 def build_fact_questionnaire(
@@ -633,7 +663,7 @@ def build_fact_questionnaire(
     expected = tuple(
         _VERTICAL_TEMPLATES.get(vertical, {}).get(
             "expected",
-            _OFFER_EXPECTED,
+            (),
         )
     )
     return [
@@ -653,8 +683,9 @@ def fact_skeleton_prompt(skeleton: Sequence[Mapping[str, Any]]) -> str:
     if not skeleton:
         return (
             "No campaign-specific fact category was deterministically extracted. "
-            "Do not invent local answers; return a review warning identifying the "
-            "missing client facts."
+            "This is valid for a feedback, intake, or other fact-light campaign. "
+            "Do not invent local answers or report missing facts unless required "
+            "by the actual source objective."
         )
     lines = [
         "REQUIRED FACT-SEEDED LOCAL INTENTS:",
@@ -730,7 +761,7 @@ def supported_gated_intents(
 
     if not seeds_conversational_depth(campaign_type):
         return []
-    value = str(source_text or "")
+    value = " ".join(unit["text"] for unit in _fact_source_units(source_text))
     return [
         intent
         for intent, pattern in _GATED_SOURCE_MARKERS.items()
@@ -810,15 +841,15 @@ def conversational_intent_prompt(campaign_type: str) -> str:
     mandatory = [seed for seed in seeds if not seed["source_gated"]]
     gated = [seed for seed in seeds if seed["source_gated"]]
     lines = [
-        "REQUIRED CONVERSATIONAL LOCAL INTENTS:",
+        "OPTIONAL CAMPAIGN-RELEVANT CONVERSATIONAL LOCAL INTENTS:",
         "These make the bot handle push-back, grievances, and how-to questions "
-        "locally instead of falling back to the LLM. Author each one as a "
+        "locally instead of falling back to the LLM. Author relevant entries as a "
         "local_intent with a clear description, at least 8 varied customer "
         "phrases (English, Hinglish, and Devanagari), en-IN + hi-IN answers, "
         "priority 70-85, and resume_after_answer=true.",
         "",
-        "A. ALWAYS AUTHOR THESE (objection handling + empathy). Every "
-        "persuasion call meets them regardless of the document:",
+        "A. OPTIONAL (objection handling + empathy). Use only entries relevant "
+        "to the source objective:",
     ]
     for seed in mandatory:
         lines.append(
@@ -866,7 +897,7 @@ def conversational_intent_prompt(campaign_type: str) -> str:
         [
             "",
             "C. FOR survey AND grievance_feedback CAMPAIGNS ONLY: author "
-            "EVERY intent below INSTEAD OF lists A and B. A survey does not "
+            "RELEVANT intents below INSTEAD OF lists A and B. A survey does not "
             "sell, so it has no objections to rebut; what it must do is "
             "explain itself to the person answering. Same depth "
             "requirements as above (8+ varied phrases per intent, both "
